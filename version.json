@@ -1,7 +1,7 @@
 {
-  "versionCode": 27,
-  "versionName": "1.0.26",
-  "title": "Notify v1.0.26",
-  "releaseNotes": "- Fixed notification deep linking when opening alerts while the app is already running\n- Improved ISO-8601 Postgres timestamp parsing for date display, 3-month pruning, and clearAll cutoffs\n- Added live active source count on Home dashboard, search debouncing, safe notice link handling, and Notice Not Found state\n- Hardened file name sanitization, bounded file reads, HTTPS-only update downloads, and worker streaming/FCM batching (500-token chunks)\n- Fixed CI workflow script injection, release tag precedence, and Supabase enum/SECURITY DEFINER permissions",
-  "downloadUrl": "https://github.com/Nick-0-7/notify-app/releases/download/v1.0.26/Notify-v1.0.apk"
+  "versionCode": 28,
+  "versionName": "1.0.27",
+  "title": "Notify v1.0.27",
+  "releaseNotes": "- Fixed deleted notification inbox items refilling from older notices on refresh (take(20) applied before deletion filter)\n- Fixed stale deletion state race and synchronized persistent deleted ID tracking\n- Added safe migration for legacy StringSet deleted notification IDs from older versions\n- Fixed worker RSS published_at persistence and fail-fast checks for missing live CI credentials\n- Enabled live SITCOE RSS notice and exam timetable feeds",
+  "downloadUrl": "https://github.com/Nick-0-7/notify-app/releases/download/v1.0.27/Notify-v1.0.apk"
 }

@@ -185,4 +185,41 @@ class RepositoriesUnitTest {
 
         assertEquals("notes_2026.pdf", com.notify.app.core.FileCompressor.sanitizeFileName("../../etc/notes 2026.pdf"))
     }
+
+    @Test
+    fun testDeletingVisibleNotificationsDoesNotRefillOlderNoticesOnRefresh() = runTest {
+        val manyNotices = (1..25).map { idx ->
+            Notice(
+                id = "bulk-$idx",
+                collegeId = "col-alpha-1",
+                sourceId = "src-001",
+                title = "Notice $idx",
+                rawContent = "Body $idx",
+                publishedAt = String.format(java.util.Locale.US, "2026-12-%02dT10:00:00Z", idx.coerceAtMost(28))
+            )
+        }.sortedByDescending { it.publishedAt }
+
+        val fakeNoticeRepo = object : NoticeRepository {
+            override suspend fun getNotices(collegeId: String, category: NoticeCategory?, query: String?): List<Notice> = manyNotices
+            override suspend fun getNoticeById(noticeId: String): Notice? = manyNotices.find { it.id == noticeId }
+            override suspend fun toggleBookmark(noticeId: String, note: String?): Boolean = false
+            override suspend fun isBookmarked(noticeId: String): Boolean = false
+            override suspend fun getBookmarks(): List<Bookmark> = emptyList()
+        }
+
+        val notifRepo = NotificationRepositoryImpl(customNoticeRepository = fakeNoticeRepo, forceMock = true)
+        val initial = notifRepo.getNotifications()
+        assertEquals(20, initial.size)
+
+        // Delete one visible notice -> refresh should show 19, not refill to 20
+        notifRepo.deleteNotification(initial.first().id)
+        val afterOneDelete = notifRepo.getNotifications()
+        assertEquals(19, afterOneDelete.size)
+        assertNull(afterOneDelete.find { it.id == initial.first().id })
+
+        // Delete remaining 19 visible notices -> refresh should stay empty (not refill older 5)
+        notifRepo.deleteNotifications(afterOneDelete.map { it.id })
+        val afterAllDeleted = notifRepo.getNotifications()
+        assertTrue(afterAllDeleted.isEmpty())
+    }
 }

@@ -151,3 +151,25 @@ def test_notifier_chunks_tokens_and_omits_flutter_click_action(monkeypatch):
     assert res["success_count"] == 1205
     assert res["failure_count"] == 0
     assert "click_action" not in captured_android_kwargs[0]
+
+
+def test_parse_rss_published_at_to_iso_utc():
+    from worker.main import _parse_published_at
+
+    assert _parse_published_at("Sat, 26 Dec 2026 06:08:06 +0000") == "2026-12-26T06:08:06+00:00"
+    assert _parse_published_at("2026-12-23T07:55:15Z") == "2026-12-23T07:55:15+00:00"
+    assert _parse_published_at("") is None
+    assert _parse_published_at(None) is None
+
+
+def test_worker_fails_fast_in_github_actions_without_secrets(monkeypatch):
+    import asyncio
+    from worker import main as worker_main
+
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    monkeypatch.setattr(worker_main.settings, "supabase_url", "https://your-project-ref.supabase.co")
+    monkeypatch.setattr(worker_main.settings, "supabase_service_role_key", "")
+    monkeypatch.setattr(worker_main.settings, "firebase_service_account_json", "")
+    monkeypatch.setattr(worker_main.settings, "firebase_credentials_json_path", "nonexistent.json")
+
+    assert asyncio.run(worker_main.run_worker()) == 1

@@ -32,9 +32,17 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Provide google-services.json for CI
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
         run: |
           if [ ! -f android/app/google-services.json ]; then
-            echo '{"project_info":{"project_number":"0","project_id":"notify-ci","storage_bucket":"ci.app"},"client":[{"client_info":{"mobilesdk_app_id":"1:0:android:0","android_client_info":{"package_name":"com.notify.app"}},"oauth_client":[],"api_key":[{"current_key":"dummy"}],"services":{}}],"configuration_version":"1"}' > android/app/google-services.json
+            if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+              printf '%s' "$GOOGLE_SERVICES_JSON" > android/app/google-services.json
+              echo "Loaded real google-services.json from repository secret."
+            else
+              echo "Warning: GOOGLE_SERVICES_JSON secret not set; falling back to dummy config (FCM disabled)."
+              echo '{"project_info":{"project_number":"0","project_id":"notify-ci","storage_bucket":"ci.app"},"client":[{"client_info":{"mobilesdk_app_id":"1:0:android:0","android_client_info":{"package_name":"com.notify.app"}},"oauth_client":[],"api_key":[{"current_key":"dummy"}],"services":{}}],"configuration_version":"1"}' > android/app/google-services.json
+            fi
           fi
 
       - name: Build APK

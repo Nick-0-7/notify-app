@@ -230,6 +230,7 @@ object SessionManager {
     }
 
     private val persistentDeletedIds = java.util.concurrent.CopyOnWriteArraySet<String>()
+    private val deletedIdsLock = Any()
 
     fun clearAllNotifications(context: Context? = null) {
         val ctx = context ?: appContext ?: return
@@ -239,23 +240,43 @@ object SessionManager {
     }
 
     fun getDeletedNotificationIds(context: Context? = null): Set<String> {
-        val ctx = context ?: appContext
-        if (ctx != null) {
-            val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-            val json = prefs.getString(KEY_DELETED_NOTIFICATIONS, null)
-            if (!json.isNullOrBlank()) {
+        synchronized(deletedIdsLock) {
+            val ctx = context ?: appContext
+            if (ctx != null) {
+                val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                var migratedLegacySet = false
+                val json: String? = try {
+                    prefs.getString(KEY_DELETED_NOTIFICATIONS, null)
+                } catch (_: ClassCastException) {
+                    // Older app versions (v1.0.22-v1.0.23) stored deleted_notification_ids as a StringSet
+                    try {
+                        val legacySet = prefs.getStringSet(KEY_DELETED_NOTIFICATIONS, null)
+                        if (!legacySet.isNullOrEmpty()) {
+                            persistentDeletedIds.addAll(legacySet)
+                        }
+                        migratedLegacySet = true
+                    } catch (_: Exception) {}
+                    null
+                }
+                if (migratedLegacySet) {
+                    try {
+                        val encoded = jsonHelper.encodeToString(ListSerializer(String.serializer()), persistentDeletedIds.toList())
+                        prefs.edit().putString(KEY_DELETED_NOTIFICATIONS, encoded).commit()
+                    } catch (_: Exception) {}
+                } else if (!json.isNullOrBlank()) {
+                    try {
+                        val ids = jsonHelper.decodeFromString(ListSerializer(String.serializer()), json)
+                        persistentDeletedIds.addAll(ids)
+                    } catch (_: Exception) {}
+                }
+                // Fallback check legacy string set if present
                 try {
-                    val ids = jsonHelper.decodeFromString(ListSerializer(String.serializer()), json)
-                    persistentDeletedIds.addAll(ids)
+                    val legacy = prefs.getStringSet("legacy_deleted_notifs", null)
+                    if (legacy != null) persistentDeletedIds.addAll(legacy)
                 } catch (_: Exception) {}
             }
-            // Fallback check legacy string set if present
-            try {
-                val legacy = prefs.getStringSet("legacy_deleted_notifs", null)
-                if (legacy != null) persistentDeletedIds.addAll(legacy)
-            } catch (_: Exception) {}
+            return persistentDeletedIds.toSet()
         }
-        return persistentDeletedIds.toSet()
     }
 
     fun markNotificationAsDeleted(context: Context? = null, id: String) {
@@ -264,39 +285,41 @@ object SessionManager {
 
     fun markAllAsDeleted(context: Context? = null, ids: Collection<String>) {
         if (ids.isEmpty()) return
-        val ctx = context ?: appContext
-        // Always load existing deleted notification IDs before adding new ones
-        if (ctx != null) {
-            getDeletedNotificationIds(ctx)
-        }
-        val expanded = mutableSetOf<String>()
-        for (item in ids) {
-            val clean = item.trim()
-            if (clean.isBlank()) continue
-            expanded.add(clean)
-            if (clean.startsWith("notice_")) {
-                expanded.add(clean.removePrefix("notice_"))
-            } else {
-                expanded.add("notice_$clean")
+        synchronized(deletedIdsLock) {
+            val ctx = context ?: appContext
+            // Always load existing deleted notification IDs before adding new ones
+            if (ctx != null) {
+                getDeletedNotificationIds(ctx)
             }
-        }
-        persistentDeletedIds.addAll(expanded)
+            val expanded = mutableSetOf<String>()
+            for (item in ids) {
+                val clean = item.trim()
+                if (clean.isBlank()) continue
+                expanded.add(clean)
+                if (clean.startsWith("notice_")) {
+                    expanded.add(clean.removePrefix("notice_"))
+                } else {
+                    expanded.add("notice_$clean")
+                }
+            }
+            persistentDeletedIds.addAll(expanded)
 
-        if (ctx == null) return
-        val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        try {
-            val encoded = jsonHelper.encodeToString(ListSerializer(String.serializer()), persistentDeletedIds.toList())
-            prefs.edit().putString(KEY_DELETED_NOTIFICATIONS, encoded).commit()
-        } catch (e: Exception) {
-            Log.w(TAG, "Error saving deleted notification ids: ${e.message}")
-        }
+            if (ctx == null) return
+            val prefs = ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            try {
+                val encoded = jsonHelper.encodeToString(ListSerializer(String.serializer()), persistentDeletedIds.toList())
+                prefs.edit().putString(KEY_DELETED_NOTIFICATIONS, encoded).commit()
+            } catch (e: Exception) {
+                Log.w(TAG, "Error saving deleted notification ids: ${e.message}")
+            }
 
-        // Also prune from cached notifications list immediately
-        try {
-            val notifs = getCachedNotifications(ctx).filterNot { expanded.contains(it.id) || (it.noticeId != null && expanded.contains(it.noticeId)) }
-            val encodedNotifs = jsonHelper.encodeToString(kotlinx.serialization.builtins.ListSerializer(com.notify.app.domain.models.UserNotification.serializer()), notifs)
-            prefs.edit().putString(KEY_CACHED_NOTIFICATIONS_JSON, encodedNotifs).commit()
-        } catch (_: Exception) {}
+            // Also prune from cached notifications list immediately
+            try {
+                val notifs = getCachedNotifications(ctx).filterNot { expanded.contains(it.id) || (it.noticeId != null && expanded.contains(it.noticeId)) }
+                val encodedNotifs = jsonHelper.encodeToString(kotlinx.serialization.builtins.ListSerializer(com.notify.app.domain.models.UserNotification.serializer()), notifs)
+                prefs.edit().putString(KEY_CACHED_NOTIFICATIONS_JSON, encodedNotifs).commit()
+            } catch (_: Exception) {}
+        }
     }
 
     fun markNotificationAsRead(context: Context? = null, id: String) {

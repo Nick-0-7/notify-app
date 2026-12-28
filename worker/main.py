@@ -3,6 +3,8 @@ import asyncio
 import logging
 import os
 import sys
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 import uuid
 from typing import Optional
 from worker.config import settings
@@ -19,6 +21,26 @@ logging.basicConfig(
     format="%(asctime)s [%(levelname)s] %(name)s: %(message)s"
 )
 logger = logging.getLogger("notify.worker")
+
+
+def _parse_published_at(raw_date: Optional[str]) -> Optional[str]:
+    """Parse RSS/Atom published date string into ISO-8601 UTC string."""
+    if not raw_date:
+        return None
+    try:
+        dt = parsedate_to_datetime(raw_date)
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc).isoformat()
+    except Exception:
+        pass
+    try:
+        dt = datetime.fromisoformat(raw_date.replace("Z", "+00:00"))
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        return dt.astimezone(timezone.utc).isoformat()
+    except Exception:
+        return None
 
 
 async def process_pdf_notice(college_id: str, source_id: str, pdf_url: str):
@@ -84,7 +106,8 @@ async def process_source(source: dict):
                     normalized_content=norm_text[:5000],
                     content_hash=content_hash,
                     document_type="FEED_ITEM",
-                    extraction=extraction
+                    extraction=extraction,
+                    published_at=_parse_published_at(item.published_at)
                 )
 
         # 2. PDF Direct Notice
@@ -152,6 +175,23 @@ async def process_source(source: dict):
 
 async def run_worker(college_id_filter: Optional[str] = None):
     """Main execution loop for scheduled worker."""
+    # Fail loudly in GitHub Actions if required live credentials are missing
+    if os.getenv("GITHUB_ACTIONS", "").lower() == "true":
+        missing = []
+        if not settings.supabase_url or "your-project-ref" in settings.supabase_url:
+            missing.append("SUPABASE_URL")
+        if not settings.supabase_service_role_key:
+            missing.append("SUPABASE_SERVICE_ROLE_KEY")
+        if not settings.firebase_service_account_json and not os.path.exists(settings.firebase_credentials_json_path):
+            missing.append("FIREBASE_SERVICE_ACCOUNT_JSON")
+        if missing:
+            logger.error(
+                "Missing required GitHub Actions secrets for live worker run: %s. "
+                "Aborting instead of silently running in mock mode.",
+                ", ".join(missing)
+            )
+            return 1
+
     worker_id = f"worker-{uuid.uuid4().hex[:8]}"
     lease_key = "notify_worker_lock"
     logger.info(f"Starting Notify Worker run ({worker_id})...")

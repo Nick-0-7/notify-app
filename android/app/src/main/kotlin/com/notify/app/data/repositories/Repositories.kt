@@ -1395,15 +1395,11 @@ class NotificationRepositoryImpl(
 
     override suspend fun getNotifications(): List<UserNotification> = withContext(Dispatchers.IO) {
         val ctx = com.notify.app.core.SessionManager.context
-        val deletedIds = com.notify.app.core.SessionManager.getDeletedNotificationIds(ctx) + inMemoryDeletedIds
-        val clearedAllTs = com.notify.app.core.SessionManager.getClearedAllTimestamp(ctx)
-        val cached = com.notify.app.core.SessionManager.getCachedNotifications(ctx)
-            .filterNot { deletedIds.contains(it.id) || (it.noticeId != null && deletedIds.contains(it.noticeId)) }
-            .filterNot { com.notify.app.core.SessionManager.isOlderThanThreeMonths(it.createdAt) }
-            .filterNot { com.notify.app.core.SessionManager.isBeforeClearedAll(it.createdAt, clearedAllTs) }
         val readIds = com.notify.app.core.SessionManager.getReadNotificationIds(ctx) + inMemoryReadIds
 
-        // Sync real college notices into inbox notifications (max 3 months old)
+        // Sync real college notices into inbox notifications (max 3 months old).
+        // Apply take(20) BEFORE filtering deleted items so deleting visible notifications
+        // never silently refills the inbox with 20 older notices on refresh.
         val colId = com.notify.app.core.SessionManager.getActiveCollegeId(ctx) ?: "b0f5e79d-9f32-44fd-a437-94f04a393088"
         val realNotices = try {
             val repo = customNoticeRepository ?: RepositoryLocator.noticeRepository
@@ -1412,11 +1408,20 @@ class NotificationRepositoryImpl(
             emptyList()
         }
 
+        // Read deletion state AFTER the network fetch so concurrent deletes are never missed
+        val deletedIds = com.notify.app.core.SessionManager.getDeletedNotificationIds(ctx) + inMemoryDeletedIds
+        val clearedAllTs = com.notify.app.core.SessionManager.getClearedAllTimestamp(ctx)
+        val cached = com.notify.app.core.SessionManager.getCachedNotifications(ctx)
+            .filterNot { deletedIds.contains(it.id) || (it.noticeId != null && deletedIds.contains(it.noticeId)) }
+            .filterNot { com.notify.app.core.SessionManager.isOlderThanThreeMonths(it.createdAt) }
+            .filterNot { com.notify.app.core.SessionManager.isBeforeClearedAll(it.createdAt, clearedAllTs) }
+
         val noticeNotifs = realNotices
-            .filterNot { deletedIds.contains("notice_${it.id}") || deletedIds.contains(it.id) }
             .filterNot { com.notify.app.core.SessionManager.isOlderThanThreeMonths(it.publishedAt ?: it.firstSeenAt) }
+            .take(20)
+            .filterNot { deletedIds.contains("notice_${it.id}") || deletedIds.contains(it.id) }
             .filterNot { com.notify.app.core.SessionManager.isBeforeClearedAll(it.publishedAt ?: it.firstSeenAt, clearedAllTs) }
-            .take(20).map { n ->
+            .map { n ->
             val notifId = "notice_${n.id}"
             val bodyText = if (n.rawContent.isNotBlank()) {
                 if (n.rawContent.length > 120) n.rawContent.take(117) + "..." else n.rawContent

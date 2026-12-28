@@ -113,12 +113,12 @@ fun NotificationInboxScreen(
                 TextButton(
                     onClick = {
                         val toDelete = selectedIds
+                        notifications = notifications.filterNot { toDelete.contains(it.id) }
+                        selectedIds = emptySet()
+                        isSelectionMode = false
+                        showDeleteSelectedDialog = false
                         scope.launch {
                             notifRepo.deleteNotifications(toDelete)
-                            notifications = notifications.filterNot { toDelete.contains(it.id) }
-                            selectedIds = emptySet()
-                            isSelectionMode = false
-                            showDeleteSelectedDialog = false
                         }
                     }
                 ) {
@@ -456,9 +456,10 @@ fun NotificationInboxScreen(
                             if (!isSelectionMode) {
                                 IconButton(
                                     onClick = {
+                                        val targetId = notif.id
+                                        notifications = notifications.filter { it.id != targetId }
                                         scope.launch {
-                                            notifRepo.deleteNotification(notif.id)
-                                            notifications = notifications.filter { it.id != notif.id }
+                                            notifRepo.deleteNotification(targetId)
                                         }
                                     },
                                     modifier = Modifier.size(40.dp)

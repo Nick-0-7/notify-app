@@ -116,7 +116,8 @@ class DatabaseClient:
         normalized_content: str,
         content_hash: str,
         document_type: str,
-        extraction: ExtractedMetadata
+        extraction: ExtractedMetadata,
+        published_at: Optional[str] = None
     ) -> Dict[str, Any]:
         """
         Deduplication and versioning pipeline:
@@ -187,7 +188,7 @@ class DatabaseClient:
                     return {"status": "UPDATED_VERSION", "notice_id": notice_id, "version": new_version}
 
                 # 3. New Notice Insert
-                notice_res = client.table("notices").insert({
+                insert_payload = {
                     "college_id": college_id,
                     "source_id": source_id,
                     "canonical_url": canonical_url,
@@ -199,7 +200,10 @@ class DatabaseClient:
                     "document_type": document_type,
                     "is_published": True,
                     "version_count": 1
-                }).execute()
+                }
+                if published_at:
+                    insert_payload["published_at"] = published_at
+                notice_res = client.table("notices").insert(insert_payload).execute()
 
                 new_notice = notice_res.data[0]
                 notice_id = new_notice["id"]
