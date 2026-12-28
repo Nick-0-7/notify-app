@@ -7,7 +7,7 @@ DECLARE
 BEGIN
     -- 1. Deactivate old/stale notice-1 source
     UPDATE public.notice_sources
-    SET status = 'disabled',
+    SET status = 'paused',
         updated_at = now()
     WHERE url LIKE '%sitcoe.ac.in/notice-1/%';
 

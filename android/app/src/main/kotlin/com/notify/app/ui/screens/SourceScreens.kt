@@ -47,7 +47,7 @@ fun SourceManagementScreen(
     fun loadSources() {
         isLoading = true
         scope.launch {
-            val colId = activeCollege?.id ?: "col-alpha-1"
+            val colId = activeCollege?.id ?: "b0f5e79d-9f32-44fd-a437-94f04a393088"
             sources = sourceRepo.getSources(colId)
             isLoading = false
         }
@@ -292,7 +292,7 @@ fun SourceManagementScreen(
                             }
 
                             scope.launch {
-                                val colId = activeCollege?.id ?: "col-alpha-1"
+                                val colId = activeCollege?.id ?: "b0f5e79d-9f32-44fd-a437-94f04a393088"
                                 val res = sourceRepo.registerSource(colId, labelInput, trimmedUrl, selectedType)
                                 if (res.isSuccess) {
                                     showAddDialog = false

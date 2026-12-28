@@ -34,17 +34,42 @@ data class CompressedFileResult(
 
 object FileCompressor {
 
+    fun sanitizeFileName(rawName: String): String {
+        val base = rawName
+            .substringAfterLast('/')
+            .substringAfterLast('\\')
+            .replace("..", "_")
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .trim('_')
+        return base.ifBlank { "material_${System.currentTimeMillis()}" }
+    }
+
+    private fun readBytesBounded(inputStream: InputStream, maxBytes: Int): ByteArray? {
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(16384)
+        var total = 0
+        while (true) {
+            val read = inputStream.read(buffer)
+            if (read == -1) break
+            total += read
+            if (total > maxBytes) return null
+            output.write(buffer, 0, read)
+        }
+        return output.toByteArray()
+    }
+
     suspend fun compressAndPrepareFile(context: Context, uri: Uri): Result<CompressedFileResult> = withContext(Dispatchers.IO) {
         try {
             val contentResolver = context.contentResolver
             val detectedMime = contentResolver.getType(uri) ?: "application/octet-stream"
-            val originalName = queryFileName(context, uri) ?: "material_upload_${System.currentTimeMillis()}"
+            val originalName = sanitizeFileName(queryFileName(context, uri) ?: "material_upload_${System.currentTimeMillis()}")
 
             if (detectedMime.startsWith("image/")) {
-                // Image compression pipeline
+                // Image compression pipeline (bounded read to avoid OOM)
+                val maxImageBytes = 25 * 1024 * 1024
                 val inputStream: InputStream? = contentResolver.openInputStream(uri)
-                val originalBytes = inputStream?.use { it.readBytes() }
-                    ?: return@withContext Result.failure(Exception("Cannot read image bytes from device"))
+                val originalBytes = inputStream?.use { readBytesBounded(it, maxImageBytes) }
+                    ?: return@withContext Result.failure(Exception("Cannot read image or file exceeds 25MB limit"))
 
                 // Decode bounds first to prevent OutOfMemory
                 val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -92,18 +117,15 @@ object FileCompressor {
                     )
                 )
             } else {
-                // PDF or Document
-                val inputStream = contentResolver.openInputStream(uri)
-                val bytes = inputStream?.use { it.readBytes() }
-                    ?: return@withContext Result.failure(Exception("Cannot read document bytes"))
-
+                // PDF or Document (bounded read so oversized files never OOM)
                 val maxAllowedBytes = 15 * 1024 * 1024 // 15MB hard cap
-                if (bytes.size > maxAllowedBytes) {
-                    return@withContext Result.failure(Exception("File is too large (${formatBytes(bytes.size.toLong())}). Please select a file under 15MB."))
-                }
+                val inputStream = contentResolver.openInputStream(uri)
+                    ?: return@withContext Result.failure(Exception("Cannot read document bytes"))
+                val bytes = inputStream.use { readBytesBounded(it, maxAllowedBytes) }
+                    ?: return@withContext Result.failure(Exception("File is too large. Please select a file under 15MB."))
 
                 val safeMime = if (originalName.endsWith(".pdf", ignoreCase = true)) "application/pdf" else detectedMime
-                val safeDocName = originalName.replace(" ", "_")
+                val safeDocName = sanitizeFileName(originalName)
 
                 try {
                     val dir = java.io.File(context.filesDir, "study_materials").apply { mkdirs() }

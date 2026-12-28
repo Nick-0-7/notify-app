@@ -81,6 +81,7 @@ create or replace function public.acquire_worker_lease(
 returns boolean
 language plpgsql
 security definer
+set search_path = public
 as $$
 declare
     v_now timestamptz := now();
@@ -118,6 +119,7 @@ create or replace function public.release_worker_lease(
 returns boolean
 language plpgsql
 security definer
+set search_path = public
 as $$
 begin
     delete from public.worker_leases
@@ -125,3 +127,9 @@ begin
     return found;
 end;
 $$;
+
+-- Restrict worker lease RPCs strictly to service_role
+revoke execute on function public.acquire_worker_lease(text, text, integer) from public, anon, authenticated;
+grant execute on function public.acquire_worker_lease(text, text, integer) to service_role;
+revoke execute on function public.release_worker_lease(text, text) from public, anon, authenticated;
+grant execute on function public.release_worker_lease(text, text) to service_role;

@@ -5,9 +5,6 @@ import android.util.Log
 import com.notify.app.domain.models.UserProfile
 import kotlinx.serialization.builtins.ListSerializer
 import kotlinx.serialization.builtins.serializer
-import java.text.SimpleDateFormat
-import java.util.Locale
-import java.util.TimeZone
 
 object SessionManager {
     private const val TAG = "SessionManager"
@@ -147,56 +144,14 @@ object SessionManager {
     private const val THREE_MONTHS_MILLIS = 90L * 24L * 60L * 60L * 1000L // 90 days (3 months)
 
     fun isOlderThanThreeMonths(dateStr: String?): Boolean {
-        if (dateStr.isNullOrBlank()) return false
-        val clean = dateStr.trim()
-        if (clean.equals("Today", ignoreCase = true) || clean.equals("Recently", ignoreCase = true) || clean.equals("Just now", ignoreCase = true)) {
-            return false
-        }
-        val now = System.currentTimeMillis()
-        val formats = listOf(
-            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") },
-            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") },
-            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US),
-            SimpleDateFormat("yyyy-MM-dd", Locale.US),
-            SimpleDateFormat("dd/MM/yyyy", Locale.US),
-            SimpleDateFormat("dd-MM-yyyy", Locale.US),
-            SimpleDateFormat("yyyy/MM/dd", Locale.US)
-        )
-        for (sdf in formats) {
-            try {
-                val d = sdf.parse(clean)
-                if (d != null) {
-                    return (now - d.time) > THREE_MONTHS_MILLIS
-                }
-            } catch (_: Exception) {}
-        }
-        return false
+        val epochMs = DateUtils.parseToEpochMillis(dateStr) ?: return false
+        return (System.currentTimeMillis() - epochMs) > THREE_MONTHS_MILLIS
     }
 
     fun isBeforeClearedAll(dateStr: String?, clearedAllTs: Long): Boolean {
-        if (clearedAllTs <= 0L || dateStr.isNullOrBlank()) return false
-        val clean = dateStr.trim()
-        if (clean.equals("Today", ignoreCase = true) || clean.equals("Recently", ignoreCase = true) || clean.equals("Just now", ignoreCase = true)) {
-            return false
-        }
-        val formats = listOf(
-            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") },
-            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") },
-            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US),
-            SimpleDateFormat("yyyy-MM-dd", Locale.US),
-            SimpleDateFormat("dd/MM/yyyy", Locale.US),
-            SimpleDateFormat("dd-MM-yyyy", Locale.US),
-            SimpleDateFormat("yyyy/MM/dd", Locale.US)
-        )
-        for (sdf in formats) {
-            try {
-                val d = sdf.parse(clean)
-                if (d != null) {
-                    return d.time <= clearedAllTs
-                }
-            } catch (_: Exception) {}
-        }
-        return false
+        if (clearedAllTs <= 0L) return false
+        val epochMs = DateUtils.parseToEpochMillis(dateStr) ?: return false
+        return epochMs <= clearedAllTs
     }
 
     fun setClearedAllTimestamp(context: Context? = null, timestamp: Long = System.currentTimeMillis()) {
@@ -264,7 +219,8 @@ object SessionManager {
         if (ctx != null) {
             val clearedAllTs = getClearedAllTimestamp(ctx)
             if (isBeforeClearedAll(notification.createdAt, clearedAllTs)) return
-            if (getDeletedNotificationIds(ctx).contains(notification.id)) return
+            val deletedIds = getDeletedNotificationIds(ctx)
+            if (deletedIds.contains(notification.id) || (notification.noticeId != null && deletedIds.contains(notification.noticeId))) return
         }
 
         val current = getCachedNotifications(context).toMutableList()

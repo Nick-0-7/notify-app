@@ -75,7 +75,6 @@ def send_notice_push_notification(
         priority="high",
         notification=messaging.AndroidNotification(
             channel_id=channel_id,
-            click_action="FLUTTER_NOTIFICATION_CLICK",  # Compatible standard click intent
             tag=notice_id,
             default_sound=True,
             default_vibrate_timings=True
@@ -87,33 +86,50 @@ def send_notice_push_notification(
         }
     )
 
-    multicast = messaging.MulticastMessage(
-        tokens=device_tokens,
-        notification=messaging.Notification(
-            title=title,
-            body=body
-        ),
-        android=android_config,
-        data={
-            "notice_id": notice_id,
-            "category": category,
-            "deep_link": deep_link
-        }
-    )
+    # FCM limits multicast messages to 500 tokens per request
+    batch_size = 500
+    total_success = 0
+    total_failure = 0
+    last_error = None
+    unique_tokens = list(dict.fromkeys(t for t in device_tokens if t))
 
-    try:
-        if hasattr(messaging, "send_each_for_multicast"):
-            response = messaging.send_each_for_multicast(multicast)
-        else:
-            response = messaging.send_multicast(multicast)
-        logger.info(
-            f"FCM Multicast sent: {response.success_count} success, {response.failure_count} failures."
+    for i in range(0, len(unique_tokens), batch_size):
+        batch = unique_tokens[i:i + batch_size]
+        multicast = messaging.MulticastMessage(
+            tokens=batch,
+            notification=messaging.Notification(
+                title=title,
+                body=body
+            ),
+            android=android_config,
+            data={
+                "notice_id": notice_id,
+                "category": category,
+                "deep_link": deep_link
+            }
         )
-        return {
-            "success_count": response.success_count,
-            "failure_count": response.failure_count,
-            "dry_run": False
-        }
-    except Exception as e:
-        logger.error(f"Error dispatching FCM multicast: {e}")
-        return {"success_count": 0, "failure_count": len(device_tokens), "error": str(e)}
+
+        try:
+            if hasattr(messaging, "send_each_for_multicast"):
+                response = messaging.send_each_for_multicast(multicast)
+            else:
+                response = messaging.send_multicast(multicast)
+            total_success += response.success_count
+            total_failure += response.failure_count
+            logger.info(
+                f"FCM Multicast batch sent ({len(batch)} tokens): "
+                f"{response.success_count} success, {response.failure_count} failures."
+            )
+        except Exception as e:
+            total_failure += len(batch)
+            last_error = str(e)
+            logger.error(f"Error dispatching FCM multicast batch: {e}")
+
+    result: Dict[str, Any] = {
+        "success_count": total_success,
+        "failure_count": total_failure,
+        "dry_run": False
+    }
+    if last_error:
+        result["error"] = last_error
+    return result

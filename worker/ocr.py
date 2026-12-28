@@ -5,7 +5,10 @@ import subprocess
 import tempfile
 import logging
 from typing import List, Optional
-import fitz  # PyMuPDF
+try:
+    import fitz  # PyMuPDF
+except Exception:
+    fitz = None
 
 logger = logging.getLogger("notify.ocr")
 
@@ -98,35 +101,27 @@ def extract_text_from_scanned_pdf(pdf_bytes: bytes, max_pages: int = 5) -> str:
     Render PDF pages to high-DPI images and extract text using OCR.
     Handles scanned circulars, forms, and handwritten/printed examination notices.
     """
-    if not pdf_bytes:
+    if not pdf_bytes or fitz is None:
         return ""
 
     extracted_pages: List[str] = []
-    tmp_dir = tempfile.gettempdir()
 
     try:
-        doc = fitz.open(stream=pdf_bytes, filetype="pdf")
-        pages_to_process = min(len(doc), max_pages)
-
-        for i in range(pages_to_process):
-            page = doc[i]
-            # Render at 150 DPI for optimal speed and OCR accuracy
-            pix = page.get_pixmap(dpi=150)
-            img_path = os.path.join(tmp_dir, f"ocr_page_{os.getpid()}_{i}.png")
-            pix.save(img_path)
-
+        with tempfile.TemporaryDirectory(prefix="notify_ocr_") as tmp_dir:
+            doc = fitz.open(stream=pdf_bytes, filetype="pdf")
             try:
-                page_text = recognize_image_file(img_path)
-                if page_text:
-                    extracted_pages.append(page_text)
+                pages_to_process = min(len(doc), max_pages)
+                for i in range(pages_to_process):
+                    page = doc[i]
+                    # Render at 150 DPI for optimal speed and OCR accuracy
+                    pix = page.get_pixmap(dpi=150)
+                    img_path = os.path.join(tmp_dir, f"page_{i}.png")
+                    pix.save(img_path)
+                    page_text = recognize_image_file(img_path)
+                    if page_text:
+                        extracted_pages.append(page_text)
             finally:
-                if os.path.exists(img_path):
-                    try:
-                        os.remove(img_path)
-                    except Exception:
-                        pass
-
-        doc.close()
+                doc.close()
     except Exception as e:
         logger.error(f"Failed to process scanned PDF for OCR: {e}")
 

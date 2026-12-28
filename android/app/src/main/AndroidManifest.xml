@@ -29,7 +29,6 @@
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="notify" android:host="login-callback" />
-                <data android:scheme="notify" />
             </intent-filter>
 
             <!-- Deep Link Handler: notify://notice/{noticeId} -->

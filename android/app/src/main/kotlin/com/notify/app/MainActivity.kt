@@ -14,6 +14,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.core.content.ContextCompat
 import com.google.firebase.messaging.FirebaseMessaging
@@ -24,6 +25,8 @@ import com.notify.app.ui.theme.NotifyTheme
 import io.github.jan.supabase.auth.handleDeeplinks
 
 class MainActivity : ComponentActivity() {
+
+    private val pendingNoticeId = mutableStateOf<String?>(null)
 
     private val requestNotificationPermissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -48,7 +51,7 @@ class MainActivity : ComponentActivity() {
         FirebaseMessaging.getInstance().token.addOnCompleteListener { task ->
             if (task.isSuccessful) {
                 val token = task.result
-                Log.d("MainActivity", "FCM Device Token: $token")
+                Log.d("MainActivity", "FCM Device Token: ${token.take(15)}...")
                 TokenManager.saveToken(this, token)
                 TokenManager.syncStoredToken(this)
             } else {
@@ -65,7 +68,7 @@ class MainActivity : ComponentActivity() {
         handleAuthDeeplink(intent)
 
         // Extract deep-link notice id if opened from notification or URL scheme
-        val deepLinkNoticeId = extractNoticeId(intent)
+        pendingNoticeId.value = extractNoticeId(intent)
 
         enableEdgeToEdge()
         setContent {
@@ -74,7 +77,10 @@ class MainActivity : ComponentActivity() {
                     modifier = Modifier.fillMaxSize(),
                     color = MaterialTheme.colorScheme.background
                 ) {
-                    AppNavigation(initialNoticeId = deepLinkNoticeId)
+                    AppNavigation(
+                        initialNoticeId = pendingNoticeId.value,
+                        onDeepLinkHandled = { pendingNoticeId.value = null }
+                    )
                 }
             }
         }
@@ -84,6 +90,10 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleAuthDeeplink(intent)
+        val noticeId = extractNoticeId(intent)
+        if (!noticeId.isNullOrBlank()) {
+            pendingNoticeId.value = noticeId
+        }
     }
 
     private fun handleAuthDeeplink(intent: Intent?) {

@@ -21,6 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.notify.app.core.DateUtils
 import com.notify.app.data.repositories.RepositoryLocator
 import com.notify.app.domain.models.Notice
+import com.notify.app.domain.models.SourceStatus
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -40,6 +41,7 @@ fun HomeDashboardScreen(
 
     val activeCollege by collegeRepo.activeCollegeState.collectAsState()
     var notices by remember { mutableStateOf<List<Notice>>(emptyList()) }
+    var activeSourcesCount by remember { mutableStateOf(0) }
     var unreadNotifCount by remember { mutableStateOf(0) }
     var isLoading by remember { mutableStateOf(true) }
 
@@ -51,10 +53,13 @@ fun HomeDashboardScreen(
     }
 
     LaunchedEffect(activeCollege) {
-        val colId = activeCollege?.id ?: "col-alpha-1"
+        isLoading = true
+        val colId = activeCollege?.id ?: "b0f5e79d-9f32-44fd-a437-94f04a393088"
         notices = noticeRepo.getNotices(colId)
         val notifs = notifRepo.getNotifications()
         unreadNotifCount = notifs.count { !it.isRead }
+        val sources = RepositoryLocator.sourceRepository.getSources(colId)
+        activeSourcesCount = sources.count { it.status == SourceStatus.APPROVED_ACTIVE }
         isLoading = false
     }
 
@@ -201,7 +206,7 @@ fun HomeDashboardScreen(
                         Column(modifier = Modifier.padding(12.dp)) {
                             Text("Active Sources", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             Spacer(modifier = Modifier.height(4.dp))
-                            Text("2 Live", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.primary)
+                            Text("$activeSourcesCount Live", style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.Bold), color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }

@@ -170,4 +170,19 @@ class RepositoriesUnitTest {
         val afterClear = notifRepo.getNotifications()
         assertTrue(afterClear.isEmpty())
     }
+
+    @Test
+    fun testDateUtilsAndSessionManagerPostgresTimestamps() {
+        assertEquals("31/10/2026", com.notify.app.core.DateUtils.formatToDdMmYyyy("2026-10-31T09:00:00Z"))
+        assertEquals("31/10/2026", com.notify.app.core.DateUtils.formatToDdMmYyyy("2026-10-31T09:00:00.123456+00:00"))
+        assertEquals("03/11/2026", com.notify.app.core.DateUtils.formatToDdMmYyyy("November 3, 2026"))
+        assertEquals("03/11/2026 (Without Late Fee)", com.notify.app.core.DateUtils.formatToDdMmYyyy("03rd November 2026 (Without Late Fee)"))
+
+        assertTrue(com.notify.app.core.SessionManager.isOlderThanThreeMonths("2020-01-01T00:00:00+00:00"))
+        val clearedTs = com.notify.app.core.DateUtils.parseToEpochMillis("2026-11-01T00:00:00Z")!!
+        assertTrue(com.notify.app.core.SessionManager.isBeforeClearedAll("2026-10-31T23:59:59.500000+00:00", clearedTs))
+        assertFalse(com.notify.app.core.SessionManager.isBeforeClearedAll("2026-11-02T00:00:00+00:00", clearedTs))
+
+        assertEquals("notes_2026.pdf", com.notify.app.core.FileCompressor.sanitizeFileName("../../etc/notes 2026.pdf"))
+    }
 }

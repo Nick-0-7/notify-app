@@ -121,7 +121,7 @@ fun ReportContentScreen(
                 Button(
                     onClick = {
                         scope.launch {
-                            val colId = activeCollege?.id ?: "col-alpha-1"
+                            val colId = activeCollege?.id ?: "b0f5e79d-9f32-44fd-a437-94f04a393088"
                             reportRepo.submitReport(colId, targetType, targetId, selectedReason, detailsInput)
                             isSubmitted = true
                         }

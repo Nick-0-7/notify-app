@@ -47,7 +47,7 @@ fun NoticeFeedScreen(
 
     fun refresh() {
         isLoading = true
-        val colId = activeCollege?.id ?: "col-alpha-1"
+        val colId = activeCollege?.id ?: "b0f5e79d-9f32-44fd-a437-94f04a393088"
         scope.launch {
             notices = noticeRepo.getNotices(colId, selectedCategory, searchQuery)
             isLoading = false
@@ -55,7 +55,10 @@ fun NoticeFeedScreen(
     }
 
     LaunchedEffect(activeCollege, selectedCategory, searchQuery) {
-        val colId = activeCollege?.id ?: "col-alpha-1"
+        if (searchQuery.isNotEmpty()) {
+            kotlinx.coroutines.delay(250)
+        }
+        val colId = activeCollege?.id ?: "b0f5e79d-9f32-44fd-a437-94f04a393088"
         notices = noticeRepo.getNotices(colId, selectedCategory, searchQuery)
         isLoading = false
     }
@@ -237,12 +240,15 @@ fun NoticeDetailScreen(
     val scope = rememberCoroutineScope()
 
     var notice by remember { mutableStateOf<Notice?>(null) }
+    var isLoading by remember { mutableStateOf(true) }
     var isBookmarked by remember { mutableStateOf(false) }
     var showRawText by remember { mutableStateOf(false) }
 
     LaunchedEffect(noticeId) {
+        isLoading = true
         notice = noticeRepo.getNoticeById(noticeId)
         isBookmarked = noticeRepo.isBookmarked(noticeId)
+        isLoading = false
     }
 
     Scaffold(
@@ -288,9 +294,28 @@ fun NoticeDetailScreen(
         }
     ) { padding ->
         val currentNotice = notice
-        if (currentNotice == null) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        if (isLoading) {
+            Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator()
+            }
+        } else if (currentNotice == null) {
+            Box(modifier = Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Icon(
+                        Icons.Default.ErrorOutline,
+                        contentDescription = null,
+                        modifier = Modifier.size(48.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text("Notice not found", style = MaterialTheme.typography.titleMedium)
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Text(
+                        "This notice may have been removed or the link is invalid.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         } else {
             val ext = currentNotice.extraction
@@ -364,8 +389,17 @@ fun NoticeDetailScreen(
                     val isPdf = currentNotice.originalUrl.lowercase().endsWith(".pdf") || currentNotice.documentType.equals("PDF", ignoreCase = true)
                     FilledTonalButton(
                         onClick = {
-                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(currentNotice.originalUrl))
-                            context.startActivity(intent)
+                            val url = currentNotice.originalUrl.trim()
+                            if (url.startsWith("http://", ignoreCase = true) || url.startsWith("https://", ignoreCase = true)) {
+                                try {
+                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                                    context.startActivity(intent)
+                                } catch (_: Exception) {
+                                    android.widget.Toast.makeText(context, "Unable to open link", android.widget.Toast.LENGTH_SHORT).show()
+                                }
+                            } else {
+                                android.widget.Toast.makeText(context, "Invalid notice link", android.widget.Toast.LENGTH_SHORT).show()
+                            }
                         },
                         shape = RoundedCornerShape(8.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)

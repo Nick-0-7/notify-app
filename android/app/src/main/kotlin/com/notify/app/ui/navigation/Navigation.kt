@@ -43,7 +43,8 @@ enum class BottomTab(val title: String, val icon: ImageVector) {
 
 @Composable
 fun AppNavigation(
-    initialNoticeId: String? = null
+    initialNoticeId: String? = null,
+    onDeepLinkHandled: () -> Unit = {}
 ) {
     var currentScreen by remember {
         mutableStateOf<Screen>(
@@ -57,6 +58,16 @@ fun AppNavigation(
         if (currentScreen != screen) {
             backStack.add(currentScreen)
             currentScreen = screen
+        }
+    }
+
+    LaunchedEffect(initialNoticeId) {
+        if (!initialNoticeId.isNullOrBlank()) {
+            val target = Screen.NoticeDetail(initialNoticeId)
+            if (currentScreen != target) {
+                navigateTo(target)
+            }
+            onDeepLinkHandled()
         }
     }
 
@@ -236,7 +247,7 @@ fun MainContainerScreen(
             NavigationBar(
                 tonalElevation = 6.dp
             ) {
-                BottomTab.values().forEach { tab ->
+                BottomTab.entries.forEach { tab ->
                     NavigationBarItem(
                         selected = selectedTab == tab,
                         onClick = { selectedTab = tab },

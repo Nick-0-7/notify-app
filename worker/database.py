@@ -124,12 +124,12 @@ class DatabaseClient:
         2. Check if canonical_url exists with differing content_hash -> create version, update notice.
         3. Completely new notice -> insert notice, version 1, extraction, user notifications, and FCM push.
         """
-        # 0. Outdated notice filter: reject notices referencing obsolete years (older than 6 months)
+        # 0. Outdated notice filter: reject notices whose title explicitly references obsolete years
         import re
-        obsolete_year = re.search(r"\b(202[0-4]|201\d)\b", title + " " + raw_content[:300])
-        if obsolete_year and not re.search(r"\b(2025|2026|2027)\b", title):
+        obsolete_year = re.search(r"\b(202[0-4]|201\d)\b", title)
+        if obsolete_year and not re.search(r"\b(202[5-9]|203\d)\b", title):
             logger.info(f"Skipping outdated notice ({obsolete_year.group(0)}): {title[:40]}")
-            return {"status": "SKIPPED_OUTDATED", "reason": f"Older than 6 months ({obsolete_year.group(0)})"}
+            return {"status": "SKIPPED_OUTDATED", "reason": f"Obsolete notice year ({obsolete_year.group(0)})"}
 
         client = self._get_client()
         if client:
@@ -181,7 +181,7 @@ class DatabaseClient:
                         "action_items": extraction.action_items,
                         "supporting_passages": extraction.supporting_passages,
                         "confidence_score": extraction.confidence_score
-                    }).execute()
+                    }, on_conflict="notice_id").execute()
 
                     logger.info(f"Updated notice version {new_version} for: {title[:40]}")
                     return {"status": "UPDATED_VERSION", "notice_id": notice_id, "version": new_version}
@@ -227,9 +227,9 @@ class DatabaseClient:
                     "confidence_score": extraction.confidence_score
                 }).execute()
 
-                # Dispatch FCM Push Notifications to active college students
+                # Dispatch FCM Push Notifications to active device tokens (deduplicated)
                 tokens_res = client.table("device_tokens").select("token").eq("is_active", True).execute()
-                tokens = [r["token"] for r in (tokens_res.data or []) if r.get("token")]
+                tokens = list(dict.fromkeys(r["token"] for r in (tokens_res.data or []) if r.get("token")))
 
                 is_high_priority = extraction.category in ("examination", "placement") or bool(extraction.deadlines_extracted)
                 notif_body = generate_notification_body(title, raw_content, extraction)

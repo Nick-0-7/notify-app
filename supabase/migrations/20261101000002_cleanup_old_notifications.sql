@@ -10,6 +10,7 @@ CREATE OR REPLACE FUNCTION public.cleanup_expired_notifications()
 RETURNS integer
 LANGUAGE plpgsql
 SECURITY DEFINER
+SET search_path = public
 AS $$
 DECLARE
     deleted_rows integer;
@@ -20,3 +21,6 @@ BEGIN
     RETURN deleted_rows;
 END;
 $$;
+
+REVOKE EXECUTE ON FUNCTION public.cleanup_expired_notifications() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.cleanup_expired_notifications() TO service_role;

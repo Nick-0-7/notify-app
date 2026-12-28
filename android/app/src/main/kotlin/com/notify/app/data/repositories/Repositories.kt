@@ -233,9 +233,11 @@ class AuthRepositoryImpl(private val forceMock: Boolean = false) : AuthRepositor
                 }
             }
             _currentUser.value = updated
+            com.notify.app.core.SessionManager.saveProfile(profile = updated)
             Result.success(updated)
         } catch (e: Exception) {
             _currentUser.value = updated
+            com.notify.app.core.SessionManager.saveProfile(profile = updated)
             Result.success(updated)
         }
     }
@@ -354,6 +356,7 @@ class CollegeRepositoryImpl(private val forceMock: Boolean = false) : CollegeRep
 
     override suspend fun joinCollege(collegeId: String, studentId: String): Result<CollegeMembership> = withContext(Dispatchers.IO) {
         val col = sampleColleges.find { it.id == collegeId }
+            ?: getColleges().find { it.id == collegeId }
             ?: return@withContext Result.failure(IllegalArgumentException("College not found"))
         val curUser = RepositoryLocator.authRepository.currentUserState.value
         val actualUid = curUser?.id ?: "f8ba1cd8-d42b-4132-829b-e8f6dc453259"
@@ -1302,10 +1305,11 @@ class CommunityRepositoryImpl(private val forceMock: Boolean = false) : Communit
 
             comments.add(newComment)
 
-            // Increment comments count on parent post
+            // Increment comments count on parent post and persist cache
             val idx = posts.indexOfFirst { it.id == postId }
             if (idx != -1 && idx < posts.size) {
                 posts[idx] = posts[idx].copy(commentsCount = posts[idx].commentsCount + 1)
+                com.notify.app.core.SessionManager.saveCachedPosts(posts = posts.toList())
             }
 
             Result.success(newComment)
@@ -1520,12 +1524,15 @@ class NotificationRepositoryImpl(
             com.notify.app.core.SessionManager.saveCachedNotifications(ctx, notifications.toList())
         }
 
-        // Also delete from Supabase if configured
+        // Also delete valid UUID notification rows from Supabase if configured
         if (SupabaseClientProvider.isConfigured && !forceMock) {
             try {
                 for (id in notificationIds) {
-                    SupabaseClientProvider.postgrest.from("user_notifications").delete {
-                        filter { eq("id", id) }
+                    val isUuid = try { UUID.fromString(id); true } catch (_: Exception) { false }
+                    if (isUuid) {
+                        SupabaseClientProvider.postgrest.from("user_notifications").delete {
+                            filter { eq("id", id) }
+                        }
                     }
                 }
             } catch (e: Throwable) {
@@ -1548,10 +1555,11 @@ class NotificationRepositoryImpl(
             emptySet()
         }
 
-        val allKeys = allIds + noticeIds + noticeIds.map { "notice_$it" } + 
-                      realNoticeIds + realNoticeIds.map { "notice_$it" } + 
+        val allKeys = allIds + noticeIds + noticeIds.map { "notice_$it" } +
+                      realNoticeIds + realNoticeIds.map { "notice_$it" } +
                       listOf("welcome_notif", "notice_welcome_notif")
-        deleteNotifications(allKeys)
+        inMemoryDeletedIds.addAll(allKeys)
+        com.notify.app.core.SessionManager.markAllAsDeleted(ctx, allKeys)
         notifications.clear()
 
         if (ctx != null) {
@@ -1559,7 +1567,7 @@ class NotificationRepositoryImpl(
             com.notify.app.core.SessionManager.clearAllNotifications(ctx)
         }
 
-        // Also clear from Supabase if configured
+        // Also clear from Supabase if configured (single query scoped to current user)
         if (SupabaseClientProvider.isConfigured && !forceMock) {
             try {
                 val user = SupabaseClientProvider.auth.currentUserOrNull()
@@ -1765,7 +1773,7 @@ class MaterialRepositoryImpl(private val forceMock: Boolean = false) : MaterialR
         val actualUid = curUser?.id?.takeIf { !it.startsWith("mock-") } ?: "f8ba1cd8-d42b-4132-829b-e8f6dc453259"
         val safeCollegeId = if (collegeId.length == 36 && collegeId.contains("-")) collegeId else "b0f5e79d-9f32-44fd-a437-94f04a393088"
         val matId = UUID.randomUUID().toString()
-        val safeFileName = fileName.replace(" ", "_")
+        val safeFileName = com.notify.app.core.FileCompressor.sanitizeFileName(fileName)
         val storagePath = "$safeCollegeId/${matId}_$safeFileName"
 
         // 1. Persist uploaded file bytes directly to local storage for instant offline viewing via FileProvider
@@ -1865,12 +1873,14 @@ class MaterialRepositoryImpl(private val forceMock: Boolean = false) : MaterialR
         val ctx = com.notify.app.core.SessionManager.context
 
         // 1. Delete local file copy
-        if (ctx != null) {
+        if (ctx != null && !mat?.fileName.isNullOrBlank()) {
             try {
-                val f1 = java.io.File(java.io.File(ctx.filesDir, "study_materials"), "${materialId}_${mat?.fileName ?: ""}")
-                val f2 = java.io.File(java.io.File(ctx.filesDir, "study_materials"), mat?.fileName ?: "")
-                val f3 = java.io.File(java.io.File(ctx.cacheDir, "study_materials"), "${materialId}_${mat?.fileName ?: ""}")
-                val f4 = java.io.File(java.io.File(ctx.cacheDir, "study_materials"), mat?.fileName ?: "")
+                val safeName = com.notify.app.core.FileCompressor.sanitizeFileName(mat!!.fileName)
+                val safeId = com.notify.app.core.FileCompressor.sanitizeFileName(materialId)
+                val f1 = java.io.File(java.io.File(ctx.filesDir, "study_materials"), "${safeId}_$safeName")
+                val f2 = java.io.File(java.io.File(ctx.filesDir, "study_materials"), safeName)
+                val f3 = java.io.File(java.io.File(ctx.cacheDir, "study_materials"), "${safeId}_$safeName")
+                val f4 = java.io.File(java.io.File(ctx.cacheDir, "study_materials"), safeName)
                 listOf(f1, f2, f3, f4).forEach { if (it.exists()) it.delete() }
             } catch (_: Exception) {}
         }

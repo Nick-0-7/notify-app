@@ -60,17 +60,19 @@ object UpdateManager {
         Log.d(TAG, "Current app version: $currentName ($currentCode)")
 
         // 1. Try raw repository version.json first
+        var versionConn: HttpURLConnection? = null
         try {
             val cacheBusterUrl = "$REMOTE_VERSION_URL?nocache=${System.currentTimeMillis()}"
-            val connection = URL(cacheBusterUrl).openConnection() as HttpURLConnection
-            connection.connectTimeout = 8000
-            connection.readTimeout = 8000
-            connection.requestMethod = "GET"
-            connection.setRequestProperty("User-Agent", "Notify-Android-App")
-            connection.setRequestProperty("Cache-Control", "no-cache")
+            versionConn = (URL(cacheBusterUrl).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8000
+                readTimeout = 8000
+                requestMethod = "GET"
+                setRequestProperty("User-Agent", "Notify-Android-App")
+                setRequestProperty("Cache-Control", "no-cache")
+            }
 
-            if (connection.responseCode == 200) {
-                val jsonString = connection.inputStream.bufferedReader().use { it.readText() }
+            if (versionConn.responseCode == 200) {
+                val jsonString = versionConn.inputStream.bufferedReader().use { it.readText() }
                 val json = JSONObject(jsonString)
 
                 val remoteCode = json.optInt("versionCode", currentCode)
@@ -95,15 +97,19 @@ object UpdateManager {
             }
         } catch (e: Exception) {
             Log.w(TAG, "Failed fetching version.json: ${e.message}")
+        } finally {
+            versionConn?.disconnect()
         }
 
         // 2. Fallback: Check GitHub Releases API
+        var ghConn: HttpURLConnection? = null
         try {
-            val ghConn = URL(GITHUB_LATEST_RELEASE_API).openConnection() as HttpURLConnection
-            ghConn.connectTimeout = 8000
-            ghConn.readTimeout = 8000
-            ghConn.requestMethod = "GET"
-            ghConn.setRequestProperty("User-Agent", "Notify-Android-App")
+            ghConn = (URL(GITHUB_LATEST_RELEASE_API).openConnection() as HttpURLConnection).apply {
+                connectTimeout = 8000
+                readTimeout = 8000
+                requestMethod = "GET"
+                setRequestProperty("User-Agent", "Notify-Android-App")
+            }
 
             if (ghConn.responseCode == 200) {
                 val ghJsonStr = ghConn.inputStream.bufferedReader().use { it.readText() }
@@ -139,6 +145,8 @@ object UpdateManager {
             }
         } catch (e: Exception) {
             Log.w(TAG, "Failed fetching GitHub releases: ${e.message}")
+        } finally {
+            ghConn?.disconnect()
         }
 
         return@withContext AppUpdateInfo(
@@ -185,11 +193,14 @@ object UpdateManager {
             val maxRedirects = 8
 
             while (true) {
+                if (!currentUrl.startsWith("https://", ignoreCase = true)) {
+                    return@withContext Result.failure(java.io.IOException("Refusing insecure update download URL (HTTPS required)"))
+                }
                 val url = URL(currentUrl)
                 val conn = (url.openConnection() as HttpURLConnection).apply {
                     connectTimeout = 20000
                     readTimeout = 35000
-                    instanceFollowRedirects = true
+                    instanceFollowRedirects = false
                     setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Mobile Safari/537.36")
                     setRequestProperty("Accept", "*/*")
                 }
@@ -214,8 +225,9 @@ object UpdateManager {
                 }
 
                 if (code != HttpURLConnection.HTTP_OK && code != HttpURLConnection.HTTP_PARTIAL) {
+                    val responseMessage = conn.responseMessage ?: "Error"
                     conn.disconnect()
-                    return@withContext Result.failure(java.io.IOException("Server returned HTTP $code: ${conn.responseMessage}"))
+                    return@withContext Result.failure(java.io.IOException("Server returned HTTP $code: $responseMessage"))
                 }
 
                 currentConnection = conn

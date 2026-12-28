@@ -27,18 +27,21 @@ object MaterialViewer {
         val filesDir = File(context.filesDir, "study_materials")
         if (!filesDir.exists()) filesDir.mkdirs()
 
+        val safeFileName = FileCompressor.sanitizeFileName(material.fileName)
+        val safeId = FileCompressor.sanitizeFileName(material.id)
+
         // 1. By ID_filename
-        val f1 = File(filesDir, "${material.id}_${material.fileName}")
+        val f1 = File(filesDir, "${safeId}_${safeFileName}")
         if (f1.exists() && f1.length() > 0) return f1
 
         // 2. By filename directly
-        val f2 = File(filesDir, material.fileName)
+        val f2 = File(filesDir, safeFileName)
         if (f2.exists() && f2.length() > 0) return f2
 
         // 3. Match by name or title prefix in directory
-        val cleanName = material.fileName.substringBeforeLast(".")
+        val cleanName = safeFileName.substringBeforeLast(".")
         val matchedInFiles = filesDir.listFiles()?.firstOrNull { file ->
-            file.name.contains(material.id) || 
+            file.name.contains(safeId) ||
             (cleanName.isNotBlank() && file.name.contains(cleanName, ignoreCase = true)) ||
             file.name.contains(material.title.replace(" ", "_"), ignoreCase = true)
         }
@@ -56,10 +59,10 @@ object MaterialViewer {
         // 5. In cache directory
         val cacheDir = File(context.cacheDir, "study_materials")
         if (cacheDir.exists()) {
-            val f4 = File(cacheDir, "${material.id}_${material.fileName}")
+            val f4 = File(cacheDir, "${safeId}_${safeFileName}")
             if (f4.exists() && f4.length() > 0) return f4
 
-            val f5 = File(cacheDir, material.fileName)
+            val f5 = File(cacheDir, safeFileName)
             if (f5.exists() && f5.length() > 0) return f5
         }
 
@@ -167,15 +170,19 @@ object MaterialViewer {
     }
 
     private suspend fun downloadFile(context: Context, material: StudyMaterial): File? = withContext(Dispatchers.IO) {
+        var connection: HttpURLConnection? = null
         try {
             val url = URL(material.fileUrl)
-            val connection = url.openConnection() as HttpURLConnection
-            connection.connectTimeout = 15000
-            connection.readTimeout = 30000
-            connection.connect()
+            connection = (url.openConnection() as HttpURLConnection).apply {
+                connectTimeout = 15000
+                readTimeout = 30000
+                connect()
+            }
             if (connection.responseCode in 200..299) {
                 val dir = File(context.filesDir, "study_materials").apply { mkdirs() }
-                val target = File(dir, "${material.id}_${material.fileName}")
+                val safeName = FileCompressor.sanitizeFileName(material.fileName)
+                val safeId = FileCompressor.sanitizeFileName(material.id)
+                val target = File(dir, "${safeId}_${safeName}")
                 connection.inputStream.use { input ->
                     FileOutputStream(target).use { output ->
                         input.copyTo(output)
@@ -188,6 +195,8 @@ object MaterialViewer {
         } catch (e: Exception) {
             android.util.Log.e("MaterialViewer", "Error downloading material: ${e.message}")
             null
+        } finally {
+            connection?.disconnect()
         }
     }
 
@@ -196,7 +205,9 @@ object MaterialViewer {
      */
     fun generateDocumentPreview(context: Context, material: StudyMaterial): File {
         val dir = File(context.filesDir, "study_materials").apply { mkdirs() }
-        val target = File(dir, "${material.id}_${material.fileName.substringBeforeLast(".")}.pdf")
+        val safeName = FileCompressor.sanitizeFileName(material.fileName).substringBeforeLast(".")
+        val safeId = FileCompressor.sanitizeFileName(material.id)
+        val target = File(dir, "${safeId}_${safeName}.pdf")
         if (target.exists() && target.length() > 0) return target
 
         val doc = PdfDocument()

@@ -44,16 +44,18 @@ jobs:
           ./gradlew assembleRelease
 
       - name: Copy & Rename APK
+        env:
+          RELEASE_TAG: ${{ github.event.inputs.version_tag || github.ref_name }}
         run: |
           mkdir -p release-artifacts
           cp android/app/build/outputs/apk/release/app-release.apk release-artifacts/Notify-v1.0.apk
-          cp android/app/build/outputs/apk/release/app-release.apk "release-artifacts/Notify-${{ github.ref_name || github.event.inputs.version_tag }}.apk"
+          cp android/app/build/outputs/apk/release/app-release.apk "release-artifacts/Notify-${RELEASE_TAG}.apk"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: ${{ github.ref_name || github.event.inputs.version_tag }}
-          name: Notify ${{ github.ref_name || github.event.inputs.version_tag }}
+          tag_name: ${{ github.event.inputs.version_tag || github.ref_name }}
+          name: Notify ${{ github.event.inputs.version_tag || github.ref_name }}
           generate_release_notes: true
           files: release-artifacts/*
           draft: false

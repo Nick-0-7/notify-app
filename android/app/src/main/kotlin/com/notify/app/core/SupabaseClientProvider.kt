@@ -20,12 +20,15 @@ object SupabaseClientProvider {
     val isConfigured: Boolean
         get() = supabaseUrl.contains(".supabase.co") && !supabaseUrl.contains("your-project-ref") && supabaseAnonKey.length > 20
 
+    @Volatile
     private var clientInstance: SupabaseClient? = null
 
     val client: SupabaseClient
         get() {
-            if (clientInstance == null) {
-                clientInstance = createSupabaseClient(
+            val existing = clientInstance
+            if (existing != null) return existing
+            return synchronized(this) {
+                clientInstance ?: createSupabaseClient(
                     supabaseUrl = supabaseUrl,
                     supabaseKey = supabaseAnonKey
                 ) {
@@ -55,9 +58,8 @@ object SupabaseClientProvider {
                     install(Postgrest)
                     install(Storage)
                     install(Realtime)
-                }
+                }.also { clientInstance = it }
             }
-            return clientInstance!!
         }
 
     val auth get() = client.auth

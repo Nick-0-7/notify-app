@@ -49,5 +49,10 @@ jobs:
           FIREBASE_SERVICE_ACCOUNT_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_JSON }}
           WORKER_LOG_LEVEL: INFO
           WORKER_USER_AGENT: NotifyBot/1.0 (+https://github.com/${{ github.repository }})
+          COLLEGE_ID: ${{ github.event.inputs.college_id }}
         run: |
-          python -m worker.main ${{ github.event.inputs.college_id }}
+          if [ -n "$COLLEGE_ID" ]; then
+            python -m worker.main "$COLLEGE_ID"
+          else
+            python -m worker.main
+          fi

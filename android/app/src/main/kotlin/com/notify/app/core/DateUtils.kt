@@ -1,6 +1,11 @@
 package com.notify.app.core
 
 import java.text.SimpleDateFormat
+import java.time.Instant
+import java.time.LocalDate
+import java.time.OffsetDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.TimeZone
 import java.util.regex.Pattern
@@ -22,12 +27,59 @@ object DateUtils {
         "dec" to "12", "december" to "12"
     )
 
+    private val TARGET_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("dd/MM/yyyy", Locale.US)
+
+    /**
+     * Parses common ISO-8601 (including Postgres offsets like +00:00 and microseconds)
+     * and dd/MM/yyyy date strings into epoch milliseconds.
+     */
+    fun parseToEpochMillis(rawDate: String?): Long? {
+        if (rawDate.isNullOrBlank()) return null
+        val clean = rawDate.trim()
+        if (clean.equals("Today", ignoreCase = true) ||
+            clean.equals("Recently", ignoreCase = true) ||
+            clean.equals("Just now", ignoreCase = true)
+        ) {
+            return null
+        }
+
+        // Fast-path ISO-8601 timestamps with offsets or Z (handles microseconds cleanly)
+        try {
+            return OffsetDateTime.parse(clean).toInstant().toEpochMilli()
+        } catch (_: Exception) {}
+
+        try {
+            return Instant.parse(clean).toEpochMilli()
+        } catch (_: Exception) {}
+
+        try {
+            return LocalDate.parse(clean).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        } catch (_: Exception) {}
+
+        val formats = listOf(
+            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") },
+            SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") },
+            SimpleDateFormat("dd/MM/yyyy", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") },
+            SimpleDateFormat("dd-MM-yyyy", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") },
+            SimpleDateFormat("yyyy/MM/dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+        )
+        for (sdf in formats) {
+            try {
+                val parsed = sdf.parse(clean)
+                if (parsed != null) return parsed.time
+            } catch (_: Exception) {}
+        }
+        return null
+    }
+
     /**
      * Formats raw dates or strings into uniform dd/MM/yyyy format.
      * Examples:
      * - "2026-10-31T09:00:00Z" -> "31/10/2026"
+     * - "2026-10-31T09:00:00.123456+00:00" -> "31/10/2026"
      * - "2026-11-03" -> "03/11/2026"
      * - "03th November 2026 (Without Late Fee)" -> "03/11/2026 (Without Late Fee)"
+     * - "November 3, 2026" -> "03/11/2026"
      * - "10/11/2026" -> "10/11/2026"
      */
     fun formatToDdMmYyyy(rawDate: String?): String {
@@ -58,6 +110,23 @@ object DateUtils {
             }
         }
 
+        // 1b. Check for month-first verbal dates like "November 3, 2026" or "Oct 31st 2026"
+        val monthFirstPattern = Pattern.compile("""([A-Za-z]+)\s+(\d{1,2})(?:st|nd|rd|th)?,?\s+(\d{4})(.*)""", Pattern.CASE_INSENSITIVE)
+        val monthFirstMatcher = monthFirstPattern.matcher(clean)
+        if (monthFirstMatcher.find()) {
+            val monthStr = monthFirstMatcher.group(1)?.lowercase(Locale.US)
+            val day = monthFirstMatcher.group(2)?.toIntOrNull()
+            val year = monthFirstMatcher.group(3)
+            val extra = monthFirstMatcher.group(4) ?: ""
+            if (day != null && monthStr != null && year != null) {
+                val monthNum = MONTH_MAP[monthStr]
+                if (monthNum != null) {
+                    val formatted = String.format(Locale.US, "%02d/%s/%s", day, monthNum, year)
+                    return if (extra.isNotBlank()) "$formatted ${extra.trim()}" else formatted
+                }
+            }
+        }
+
         // 2. Check if already in dd/MM/yyyy or dd-MM-yyyy format
         val ddMmPattern = Pattern.compile("""^(\d{1,2})[/\-](\d{1,2})[/\-](\d{4})(.*)""")
         val ddMatcher = ddMmPattern.matcher(clean)
@@ -72,15 +141,26 @@ object DateUtils {
             }
         }
 
-        // 3. Check for yyyy-MM-dd / yyyy-MM-ddTHH:mm:ss
+        // 3. Parse ISO-8601 timestamps (including +00:00 offsets and fractional seconds)
+        try {
+            return OffsetDateTime.parse(clean).atZoneSameInstant(ZoneOffset.UTC).format(TARGET_FORMATTER)
+        } catch (_: Exception) {}
+
+        try {
+            return Instant.parse(clean).atZone(ZoneOffset.UTC).format(TARGET_FORMATTER)
+        } catch (_: Exception) {}
+
+        try {
+            return LocalDate.parse(clean).format(TARGET_FORMATTER)
+        } catch (_: Exception) {}
+
+        // 4. Check for legacy yyyy-MM-dd / yyyy/MM/dd formats
         val parsers = listOf(
-            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") },
-            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") },
-            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US),
-            SimpleDateFormat("yyyy-MM-dd", Locale.US),
-            SimpleDateFormat("yyyy/MM/dd", Locale.US)
+            SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") },
+            SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") },
+            SimpleDateFormat("yyyy/MM/dd", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
         )
-        val targetFormat = SimpleDateFormat("dd/MM/yyyy", Locale.US)
+        val targetFormat = SimpleDateFormat("dd/MM/yyyy", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
 
         for (parser in parsers) {
             try {
@@ -91,7 +171,7 @@ object DateUtils {
             } catch (_: Exception) {}
         }
 
-        // 4. Fallback: if starts with yyyy-MM-dd
+        // 5. Fallback: if starts with yyyy-MM-dd
         val datePart = clean.substringBefore("T").substringBefore(" ")
         if (datePart.matches(Regex("""^\d{4}-\d{2}-\d{2}$"""))) {
             val parts = datePart.split("-")

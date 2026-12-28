@@ -33,7 +33,7 @@ fun AdminModerationScreen(
     fun refresh() {
         isLoading = true
         scope.launch {
-            val colId = activeCollege?.id ?: "col-alpha-1"
+            val colId = activeCollege?.id ?: "b0f5e79d-9f32-44fd-a437-94f04a393088"
             sources = sourceRepo.getSources(colId)
             isLoading = false
         }
